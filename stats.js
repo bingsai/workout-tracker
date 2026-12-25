@@ -11,17 +11,22 @@ export const epley = (weight, reps) => (weight > 0 && reps > 0 ? weight * (1 + r
 /** Completed, has reps, and isn't a warmup. Only these count toward stats and PRs. */
 export const isWorkingSet = (s) => s.done && s.type !== 'W' && s.reps > 0;
 
+/** Timed holds have no reps, so this many seconds under tension count as one rep of volume. */
+export const HOLD_SECONDS_PER_REP = 5;
+
 /** Weight moved in a set, including the share of bodyweight a bodyweight exercise lifts. */
 export const setLoad = (s, exercise, bodyweight) =>
-  ((s.weight || 0) + (exercise.bw || 0) * bodyweight) * (s.reps || 0);
+  ((s.weight || 0) + (exercise.bw || 0) * bodyweight) * ((s.reps || 0) / (exercise.timed ? HOLD_SECONDS_PER_REP : 1));
 
-const setMetrics = (s) => {
+const setMetrics = (s, timed) => {
   const weight = s.weight || 0;
+  if (timed) return { weight, e1rm: 0, volume: 0, reps: 0, hold: s.reps };
   return {
     weight,
     e1rm: epley(weight, s.reps),
     volume: weight * s.reps,
     reps: weight === 0 ? s.reps : 0, // only meaningful for unweighted sets
+    hold: 0,
   };
 };
 
@@ -34,6 +39,7 @@ export const PR_TYPES = {
   e1rm: { label: 'Best 1RM', short: '1RM', tone: 'blue' },
   volume: { label: 'Best Set Volume', short: 'Volume', tone: 'blue' },
   reps: { label: 'Most Reps', short: 'Reps', tone: 'gold' },
+  hold: { label: 'Longest Hold', short: 'Hold', tone: 'gold' },
 };
 const PR_KEYS = Object.keys(PR_TYPES);
 
@@ -46,7 +52,7 @@ const beats = (value, record) => value > record * 1.001 + 0.01;
  * An exercise with no history has nothing to beat, so its first session earns no PRs.
  * Returns Map "exerciseIndex-setIndex" -> ['weight', 'e1rm', ...]
  */
-export function detectPRs(exercises, records) {
+export function detectPRs(exercises, records, getEx) {
   const found = new Map();
   const running = new Map();
   exercises.forEach((block, ei) => {
@@ -56,9 +62,10 @@ export function detectPRs(exercises, records) {
       running.set(block.exerciseId, Object.fromEntries(PR_KEYS.map((k) => [k, record[k].value])));
     }
     const best = running.get(block.exerciseId);
+    const { timed } = getEx(block.exerciseId);
     block.sets.forEach((s, si) => {
       if (!isWorkingSet(s)) return;
-      const m = setMetrics(s);
+      const m = setMetrics(s, timed);
       const types = PR_KEYS.filter((k) =>
         beats(m[k], best[k]) && !(k === 'reps' && record.reps.value === 0));
       if (!types.length) return;
@@ -69,15 +76,16 @@ export function detectPRs(exercises, records) {
   return found;
 }
 
-function updateRecords(records, workout) {
+function updateRecords(records, workout, getEx) {
   for (const block of workout.exercises) {
+    const { timed } = getEx(block.exerciseId);
     for (const s of block.sets) {
       if (!isWorkingSet(s)) continue;
       if (!records.has(block.exerciseId)) {
         records.set(block.exerciseId, Object.fromEntries(PR_KEYS.map((k) => [k, { value: 0, set: null, date: null }])));
       }
       const rec = records.get(block.exerciseId);
-      const m = setMetrics(s);
+      const m = setMetrics(s, timed);
       for (const k of PR_KEYS) {
         if (m[k] > rec[k].value) rec[k] = { value: m[k], set: s, date: workout.start };
       }
@@ -86,12 +94,12 @@ function updateRecords(records, workout) {
 }
 
 /** Walks the whole history oldest-first. Returns current records and the PRs each workout set at the time. */
-export function buildPRIndex(workouts) {
+export function buildPRIndex(workouts, getEx) {
   const records = new Map();
   const byWorkout = new Map();
   for (const w of [...workouts].sort((a, b) => a.start - b.start)) {
-    byWorkout.set(w.id, detectPRs(w.exercises, records));
-    updateRecords(records, w);
+    byWorkout.set(w.id, detectPRs(w.exercises, records, getEx));
+    updateRecords(records, w, getEx);
   }
   return { records, byWorkout };
 }
@@ -158,17 +166,29 @@ export const METRICS = {
   e1rm: { label: '1RM', title: 'Estimated 1RM' },
   weight: { label: 'Max Weight', title: 'Heaviest set' },
   volume: { label: 'Volume', title: 'Session volume' },
+  reps: { label: 'Reps', title: 'Most reps in a set' },
+  hold: { label: 'Longest Hold', title: 'Longest hold' },
+  time: { label: 'Total Time', title: 'Total time held' },
 };
 
-/** One point per workout for an exercise, oldest first: [{ t, value }] in kg. */
+/** The chart metrics that make sense for an exercise. The first is the default. */
+export function metricsFor(exercise) {
+  if (exercise.timed) return ['hold', 'time', 'weight'];
+  if (exercise.bw) return ['reps', 'e1rm', 'weight', 'volume'];
+  return ['e1rm', 'weight', 'volume'];
+}
+
+/** One point per workout for an exercise, oldest first: [{ t, value }] in kg, reps or seconds. */
 export function exerciseSeries(workouts, exercise, metric, bodyweight) {
   const points = [];
   for (const w of workouts) {
     const done = w.exercises.filter((b) => b.exerciseId === exercise.id).flatMap((b) => b.sets).filter(isWorkingSet);
     if (!done.length) continue;
-    const value = metric === 'volume'
-      ? done.reduce((sum, s) => sum + setLoad(s, exercise, bodyweight), 0)
-      : Math.max(...done.map((s) => setMetrics(s)[metric]));
+    let value;
+    if (metric === 'volume') value = done.reduce((sum, s) => sum + setLoad(s, exercise, bodyweight), 0);
+    else if (metric === 'time') value = done.reduce((sum, s) => sum + s.reps, 0);
+    else if (metric === 'reps') value = Math.max(...done.map((s) => s.reps));
+    else value = Math.max(...done.map((s) => setMetrics(s, exercise.timed)[metric]));
     points.push({ t: w.start, value });
   }
   return points.sort((a, b) => a.t - b.t);
@@ -253,7 +273,7 @@ function trackPointer(root, pick) {
  * Interactive line chart. `points` is [{ t, value }] already in display units.
  * onPick(point, index) fires for the selected point (the latest one at first).
  */
-export function renderLineChart(host, points, { onPick = () => {}, label = 'Progress chart', height = 190 } = {}) {
+export function renderLineChart(host, points, { onPick = () => {}, label = 'Progress chart', height = 190, format = compact } = {}) {
   host.replaceChildren();
   if (!points.length) return;
   const W = Math.max(240, host.clientWidth);
@@ -274,7 +294,7 @@ export function renderLineChart(host, points, { onPick = () => {}, label = 'Prog
   const root = svg('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label, class: 'chart' }, host);
   for (const v of ticks) {
     svg('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v), class: 'chart-grid' }, root);
-    svg('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'chart-label' }, root, compact(v));
+    svg('text', { x: pad.l - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'chart-label' }, root, format(v));
   }
   const dates = t1 === t0 ? [t0] : W > 300 ? [t0, (t0 + t1) / 2, t1] : [t0, t1];
   dates.forEach((t, i) => svg('text', {

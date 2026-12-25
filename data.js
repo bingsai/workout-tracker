@@ -43,10 +43,14 @@ export const SET_TYPES = {
 /* Exercise library                                                    */
 /* rest = default rest in seconds                                      */
 /* bw   = share of your bodyweight that the movement lifts (0 = none)  */
+/* timed exercises are holds: their sets keep seconds in `reps`        */
 /* ------------------------------------------------------------------ */
 
 const ex = (id, name, primary, secondary, equipment, rest = 90, bw = 0) =>
-  ({ id, name, primary, secondary, equipment, rest, bw, custom: false });
+  ({ id, name, primary, secondary, equipment, rest, bw, timed: false, custom: false });
+
+/** A timed hold, such as a plank. */
+const hold = (...args) => ({ ...ex(...args), timed: true });
 
 export const EXERCISES = [
   // Chest
@@ -111,6 +115,66 @@ export const EXERCISES = [
   ex('ab-wheel', 'Ab Wheel Rollout', 'abs', ['lats', 'obliques'], 'Other', 60, 0.5),
   ex('russian-twist', 'Russian Twist', 'obliques', ['abs'], 'Other', 60),
   ex('cable-woodchop', 'Cable Woodchop', 'obliques', ['abs', 'side_delts'], 'Cable', 60),
+
+  // Calisthenics: push
+  ex('incline-push-up', 'Incline Push-Up', 'chest', ['front_delts', 'triceps'], 'Bodyweight', 60, 0.45),
+  ex('knee-push-up', 'Knee Push-Up', 'chest', ['front_delts', 'triceps'], 'Bodyweight', 60, 0.5),
+  ex('wide-push-up', 'Wide Push-Up', 'chest', ['front_delts', 'triceps'], 'Bodyweight', 75, 0.64),
+  ex('decline-push-up', 'Decline Push-Up', 'chest', ['front_delts', 'triceps'], 'Bodyweight', 75, 0.72),
+  ex('archer-push-up', 'Archer Push-Up', 'chest', ['front_delts', 'triceps', 'obliques'], 'Bodyweight', 90, 0.7),
+  ex('diamond-push-up', 'Diamond Push-Up', 'triceps', ['chest', 'front_delts'], 'Bodyweight', 75, 0.64),
+  ex('bench-dip', 'Bench Dip', 'triceps', ['chest', 'front_delts'], 'Bodyweight', 75, 0.5),
+  ex('triceps-dip', 'Triceps Dip', 'triceps', ['chest', 'front_delts'], 'Bodyweight', 120, 1),
+  ex('pike-push-up', 'Pike Push-Up', 'front_delts', ['triceps', 'side_delts'], 'Bodyweight', 90, 0.6),
+  ex('handstand-push-up', 'Handstand Push-Up', 'front_delts', ['triceps', 'side_delts', 'traps'], 'Bodyweight', 150, 0.95),
+  // Calisthenics: pull
+  ex('inverted-row', 'Inverted Row', 'upper_back', ['lats', 'biceps', 'rear_delts'], 'Bodyweight', 90, 0.6),
+  ex('scapular-pull-up', 'Scapular Pull-Up', 'upper_back', ['lats', 'traps', 'forearms'], 'Bodyweight', 60, 0.3),
+  ex('negative-pull-up', 'Negative Pull-Up', 'lats', ['biceps', 'upper_back', 'forearms'], 'Bodyweight', 120, 1),
+  ex('neutral-grip-pull-up', 'Neutral-Grip Pull-Up', 'lats', ['biceps', 'upper_back', 'forearms'], 'Bodyweight', 150, 1),
+  ex('wide-grip-pull-up', 'Wide-Grip Pull-Up', 'lats', ['upper_back', 'biceps', 'forearms'], 'Bodyweight', 150, 1),
+  ex('muscle-up', 'Muscle-Up', 'lats', ['chest', 'triceps', 'biceps', 'upper_back'], 'Bodyweight', 180, 1),
+  // Calisthenics: legs
+  ex('bodyweight-squat', 'Bodyweight Squat', 'quads', ['glutes', 'adductors'], 'Bodyweight', 60, 0.7),
+  ex('jump-squat', 'Jump Squat', 'quads', ['glutes', 'calves'], 'Bodyweight', 75, 0.7),
+  ex('pistol-squat', 'Pistol Squat', 'quads', ['glutes', 'adductors'], 'Bodyweight', 90, 0.85),
+  ex('bodyweight-lunge', 'Bodyweight Lunge', 'quads', ['glutes', 'hamstrings', 'adductors'], 'Bodyweight', 60, 0.7),
+  ex('step-up', 'Step-Up', 'quads', ['glutes', 'hamstrings'], 'Bodyweight', 60, 0.8),
+  ex('glute-bridge', 'Glute Bridge', 'glutes', ['hamstrings'], 'Bodyweight', 60, 0.5),
+  ex('single-leg-glute-bridge', 'Single-Leg Glute Bridge', 'glutes', ['hamstrings', 'abs'], 'Bodyweight', 60, 0.5),
+  ex('nordic-curl', 'Nordic Curl', 'hamstrings', ['glutes', 'calves'], 'Bodyweight', 120, 0.6),
+  ex('bodyweight-calf-raise', 'Bodyweight Calf Raise', 'calves', [], 'Bodyweight', 45, 0.9),
+  // Calisthenics: core and full body
+  ex('crunch', 'Crunch', 'abs', ['obliques'], 'Bodyweight', 45, 0.25),
+  ex('sit-up', 'Sit-Up', 'abs', ['obliques'], 'Bodyweight', 45, 0.35),
+  ex('bicycle-crunch', 'Bicycle Crunch', 'obliques', ['abs'], 'Bodyweight', 45, 0.25),
+  ex('lying-leg-raise', 'Lying Leg Raise', 'abs', ['obliques'], 'Bodyweight', 60, 0.3),
+  ex('hanging-knee-raise', 'Hanging Knee Raise', 'abs', ['obliques', 'forearms'], 'Bodyweight', 60, 0.3),
+  ex('toes-to-bar', 'Toes-to-Bar', 'abs', ['obliques', 'lats', 'forearms'], 'Bodyweight', 90, 0.45),
+  ex('v-up', 'V-Up', 'abs', ['obliques'], 'Bodyweight', 60, 0.4),
+  ex('dead-bug', 'Dead Bug', 'abs', ['obliques'], 'Bodyweight', 45, 0.2),
+  ex('mountain-climber', 'Mountain Climber', 'abs', ['obliques', 'front_delts', 'quads'], 'Bodyweight', 45, 0.2),
+  ex('superman', 'Superman', 'lower_back', ['glutes', 'upper_back'], 'Bodyweight', 45, 0.3),
+  ex('burpee', 'Burpee', 'quads', ['chest', 'front_delts', 'triceps', 'abs'], 'Bodyweight', 90, 0.65),
+
+  // Timed holds
+  hold('plank', 'Plank', 'abs', ['obliques', 'front_delts'], 'Bodyweight', 60, 0.5),
+  hold('side-plank', 'Side Plank', 'obliques', ['abs', 'side_delts'], 'Bodyweight', 45, 0.5),
+  hold('reverse-plank', 'Reverse Plank', 'glutes', ['lower_back', 'hamstrings', 'rear_delts'], 'Bodyweight', 60, 0.5),
+  hold('copenhagen-plank', 'Copenhagen Plank', 'adductors', ['obliques', 'abs'], 'Bodyweight', 60, 0.5),
+  hold('hollow-hold', 'Hollow Body Hold', 'abs', ['obliques', 'quads'], 'Bodyweight', 60, 0.35),
+  hold('boat-hold', 'Boat Hold', 'abs', ['obliques', 'quads'], 'Bodyweight', 60, 0.35),
+  hold('superman-hold', 'Superman Hold', 'lower_back', ['glutes', 'upper_back'], 'Bodyweight', 45, 0.3),
+  hold('l-sit', 'L-Sit', 'abs', ['quads', 'triceps', 'lats'], 'Bodyweight', 90, 0.8),
+  hold('wall-sit', 'Wall Sit', 'quads', ['glutes', 'adductors'], 'Bodyweight', 60, 0.6),
+  hold('squat-hold', 'Squat Hold', 'quads', ['glutes', 'adductors'], 'Bodyweight', 60, 0.6),
+  hold('glute-bridge-hold', 'Glute Bridge Hold', 'glutes', ['hamstrings', 'lower_back'], 'Bodyweight', 45, 0.5),
+  hold('dead-hang', 'Dead Hang', 'forearms', ['lats', 'upper_back'], 'Bodyweight', 60, 0.8),
+  hold('chin-up-hold', 'Chin-Up Hold', 'lats', ['biceps', 'upper_back', 'forearms'], 'Bodyweight', 90, 1),
+  hold('push-up-hold', 'Push-Up Hold (bottom)', 'chest', ['triceps', 'front_delts', 'abs'], 'Bodyweight', 60, 0.64),
+  hold('handstand-hold', 'Handstand Hold', 'front_delts', ['traps', 'triceps', 'side_delts'], 'Bodyweight', 90, 0.95),
+  hold('tuck-planche', 'Tuck Planche', 'front_delts', ['chest', 'triceps', 'abs'], 'Bodyweight', 120, 1),
+  hold('front-lever-hold', 'Front Lever Hold', 'lats', ['upper_back', 'abs', 'rear_delts'], 'Bodyweight', 120, 1),
 ];
 
 const LIBRARY = new Map(EXERCISES.map((e) => [e.id, e]));
@@ -119,7 +183,7 @@ const LIBRARY = new Map(EXERCISES.map((e) => [e.id, e]));
 export function getExercise(state, id) {
   return LIBRARY.get(id)
     || state.exercises.find((e) => e.id === id)
-    || { id, name: 'Deleted exercise', primary: 'chest', secondary: [], equipment: 'Other', rest: 90, bw: 0, missing: true };
+    || { id, name: 'Deleted exercise', primary: 'chest', secondary: [], equipment: 'Other', rest: 90, bw: 0, timed: false, missing: true };
 }
 
 export const allExercises = (state) =>
@@ -258,7 +322,7 @@ function cleanSet(s) {
   return {
     type: Object.hasOwn(SET_TYPES, s.type) ? s.type : 'N',
     weight: num(s.weight, 0, 5000),
-    reps: num(s.reps, 0, 1000),
+    reps: num(s.reps, 0, 3600), // seconds for timed holds
     rpe: num(s.rpe, 6, 10),
     done: s.done === true,
   };
@@ -341,6 +405,7 @@ export function normalizeState(raw) {
         equipment: EQUIPMENT.includes(e.equipment) ? e.equipment : 'Other',
         rest: num(e.rest, 0, 1800, 90),
         bw: num(e.bw, 0, 1, 0),
+        timed: e.timed === true,
         custom: true,
       }))),
     exerciseRest,

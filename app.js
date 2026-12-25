@@ -4,11 +4,11 @@ import {
   MUSCLES, EQUIPMENT, SET_TYPES, STORAGE_KEY,
   loadState, saveState, createDefaultState, normalizeState, downloadBackup, importJSON,
   getExercise, allExercises, restFor, newSet, uid,
-} from './data.js';
+} from './data.js?v=2';
 import {
-  PR_TYPES, METRICS, epley, detectPRs, buildPRIndex, summarizePRs, workoutTotals,
+  PR_TYPES, METRICS, HOLD_SECONDS_PER_REP, metricsFor, epley, detectPRs, buildPRIndex, summarizePRs, workoutTotals,
   muscleVolume, exerciseSeries, weeklyTotals, weekStreak, renderLineChart, renderBarChart,
-} from './stats.js';
+} from './stats.js?v=2';
 
 /* ================================================================== */
 /* State                                                               */
@@ -40,7 +40,7 @@ function historyChanged() {
   save();
 }
 
-const prIndex = () => (prCache ||= buildPRIndex(state.workouts));
+const prIndex = () => (prCache ||= buildPRIndex(state.workouts, getEx));
 const getEx = (id) => getExercise(state, id);
 const totals = (w) => workoutTotals(w, getEx, state.settings.bodyweight);
 const prsOf = (w) => summarizePRs(w.exercises, prIndex().byWorkout.get(w.id) || new Map());
@@ -62,7 +62,13 @@ const round = (v, places) => Number(v.toFixed(places));
 const weightNum = (kg) => (kg === null ? '' : round(toDisplay(kg), unit() === 'lbs' ? 1 : 2));
 const fmtWeight = (kg) => `${weightNum(kg)} ${unit()}`;
 const fmtVolume = (kg) => `${Math.round(toDisplay(kg)).toLocaleString()} ${unit()}`;
-const fmtSet = (s) => (s.weight ? `${fmtWeight(s.weight)} × ${s.reps}` : plural(s.reps, 'rep'));
+const fmtSecs = (n) => (n < 60 ? `${Math.round(n)}s` : `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`);
+/** Timed holds keep their seconds in `reps`. */
+function fmtSet(s, timed = false) {
+  const amount = timed ? fmtSecs(s.reps) : s.reps;
+  if (s.weight) return `${fmtWeight(s.weight)} × ${amount}`;
+  return timed ? amount : plural(s.reps, 'rep');
+}
 
 const fmtDate = (t, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => {
   const d = new Date(t);
@@ -85,8 +91,8 @@ const fmtRest = (sec) => (sec ? fmtClock(sec * 1000) : 'Off');
 const PR_ICON = 'Trophy';
 const prBadge = (type) =>
   `<span class="pr pr-${PR_TYPES[type].tone}">${icon(PR_ICON, 13)}${PR_TYPES[type].label}</span>`;
-function prValue({ type, set }) {
-  if (type === 'weight') return fmtSet(set);
+function prValue({ type, set, exerciseId }) {
+  if (type === 'weight' || type === 'hold') return fmtSet(set, getEx(exerciseId).timed);
   if (type === 'e1rm') return `${round(toDisplay(epley(set.weight, set.reps)), 1)} ${unit()}`;
   if (type === 'volume') return `${fmtVolume(set.weight * set.reps)} (${fmtSet(set)})`;
   return plural(set.reps, 'rep');
@@ -425,7 +431,7 @@ function filterExercises(f) {
   return allExercises(state)
     .filter((e) => (!f.equipment || e.equipment === f.equipment)
       && (!f.muscle || e.primary === f.muscle || e.secondary.includes(f.muscle))
-      && words.every((w) => `${e.name} ${e.equipment} ${MUSCLES[e.primary]}`.toLowerCase().replace(/-/g, ' ').includes(w.replace(/-/g, ' '))))
+      && words.every((w) => `${e.name} ${e.equipment} ${MUSCLES[e.primary]}${e.equipment === 'Bodyweight' ? ' calisthenics' : ''}${e.timed ? ' timed hold' : ''}`.toLowerCase().replace(/-/g, ' ').includes(w.replace(/-/g, ' '))))
     // With a muscle filter, exercises that target it directly come first.
     .sort((a, b) => (f.muscle ? (b.primary === f.muscle) - (a.primary === f.muscle) : 0));
 }
@@ -438,7 +444,7 @@ function exerciseRows(f, attr, selected = null) {
     return `
       <button type="button" class="row-btn" ${attr} data-id="${esc(e.id)}" ${selected ? `aria-pressed="${on}"` : ''}>
         <span class="flex-1 min-w-0"><span class="block font-semibold clip">${esc(e.name)}</span>
-          <span class="block mute text-[13px] clip">${MUSCLES[e.primary]} · ${esc(e.equipment)}${e.custom ? ' · Custom' : ''}</span></span>
+          <span class="block mute text-[13px] clip">${MUSCLES[e.primary]} · ${esc(e.equipment)}${e.timed ? ' · Timed' : ''}${e.custom ? ' · Custom' : ''}</span></span>
         ${selected ? `<span class="tap ${on ? 'text-accent-text' : 'mute'}">${icon(on ? 'Check' : 'Plus')}</span>` : `<span class="mute">${icon('ChevronRight', 18)}</span>`}
       </button>`;
   }).join('')}</div>`;
@@ -501,7 +507,7 @@ function renderProfileTab() {
       </div>
       ${mapBlock()}
       <div id="heat-list"></div>
-      <p class="mute text-[13px] mt-4">Each set’s volume counts fully for the primary muscle and half for the assisting ones.</p>
+      <p class="mute text-[13px] mt-4">Each set’s volume counts fully for the primary muscle and half for the assisting ones. For timed holds, every ${HOLD_SECONDS_PER_REP} seconds counts as one rep.</p>
     </section>
 
     <section class="card mb-4">
@@ -520,7 +526,7 @@ function renderProfileTab() {
           </div>
         </div>
         <label class="row-btn">
-          <span class="flex-1"><span class="block font-medium">Bodyweight (${unit()})</span><span class="block mute text-[13px]">Counts pull-ups, dips and push-ups toward volume</span></span>
+          <span class="flex-1"><span class="block font-medium">Bodyweight (${unit()})</span><span class="block mute text-[13px]">Counts bodyweight moves and holds toward volume</span></span>
           <input class="field num text-center" style="width:84px" inputmode="decimal" data-setting="bodyweight" value="${round(toDisplay(state.settings.bodyweight), 1)}">
         </label>
         ${switchRow('autoRest', 'Start rest timer after each set')}
@@ -590,6 +596,8 @@ const draftBefore = (scope) => (scope === 'draft' && ui.draft.kind === 'past' ? 
 function setRow(scope, ei, si, block, prev) {
   const s = block.sets[si];
   const live = scope === 'active';
+  const { timed } = getEx(block.exerciseId);
+  const amount = (x) => (timed ? fmtSecs(x.reps) : x.reps);
   const n = block.sets.slice(0, si + 1).filter((x) => x.type === 'N').length;
   const p = matchPrevious(prev, block.sets, si);
   const at = `data-scope="${scope}" data-ei="${ei}" data-si="${si}"`;
@@ -598,9 +606,9 @@ function setRow(scope, ei, si, block, prev) {
     <li class="set-row ${live && s.done ? 'done' : ''}" ${at}>
       <div class="set-grid">
         <button type="button" class="set-type num" data-act="set-type" data-type="${s.type}" ${at} aria-label="${label}: ${SET_TYPES[s.type].label}. Change type">${s.type === 'N' ? n : s.type}</button>
-        <button type="button" class="set-prev num clip" data-act="set-prev" ${at} ${p ? '' : 'disabled'} aria-label="${p ? `Previous: ${fmtSet(p)}. Use these values` : 'No previous set'}">${p ? (p.weight ? `${weightNum(p.weight)} × ${p.reps}` : `${p.reps} reps`) : '–'}</button>
+        <button type="button" class="set-prev num clip" data-act="set-prev" ${at} ${p ? '' : 'disabled'} aria-label="${p ? `Previous: ${fmtSet(p, timed)}. Use these values` : 'No previous set'}">${p ? (p.weight ? `${weightNum(p.weight)} × ${amount(p)}` : timed ? amount(p) : `${p.reps} reps`) : '–'}</button>
         <input class="set-in" data-field="weight" ${at} inputmode="decimal" autocomplete="off" placeholder="0" aria-label="${label} weight in ${unit()}" value="${weightNum(s.weight)}">
-        <input class="set-in" data-field="reps" ${at} inputmode="numeric" autocomplete="off" placeholder="0" aria-label="${label} reps" value="${s.reps ?? ''}">
+        <input class="set-in" data-field="reps" ${at} inputmode="numeric" autocomplete="off" placeholder="0" aria-label="${label} ${timed ? 'seconds held' : 'reps'}" value="${s.reps ?? ''}">
         <select class="set-in" data-field="rpe" ${at} aria-label="${label} RPE">
           ${options([['', '–'], ...[6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map((v) => [String(v), String(v)])], s.rpe === null ? '' : String(s.rpe))}
         </select>
@@ -625,9 +633,12 @@ function blockCard(scope, ei) {
       </div>
       <textarea class="note" rows="1" maxlength="1000" data-field="note" ${at} placeholder="Add notes…" aria-label="Notes for ${esc(e.name)}">${esc(block.note)}</textarea>
       <button type="button" class="link flex items-center gap-2 min-h-11 text-sm num" data-act="block-rest" ${at}>${icon('Timer', 17)}Rest: ${fmtRest(block.rest)}</button>
-      <div class="set-grid set-head" aria-hidden="true"><span>Set</span><span>Previous</span><span>${unit()}</span><span>Reps</span><span>RPE</span><span></span></div>
+      <div class="set-grid set-head" aria-hidden="true"><span>Set</span><span>Previous</span><span>${unit()}</span><span>${e.timed ? 'Secs' : 'Reps'}</span><span>RPE</span><span></span></div>
       <ol class="grid gap-1">${block.sets.map((_, si) => setRow(scope, ei, si, block, prev)).join('')}</ol>
-      <button type="button" class="btn btn-sm w-full mt-3" data-act="set-add" ${at}>${icon('Plus', 16)}Add Set</button>
+      <div class="flex gap-2 mt-3">
+        <button type="button" class="btn btn-sm flex-1" data-act="set-add" ${at}>${icon('Plus', 16)}Add Set</button>
+        ${e.timed && scope === 'active' ? `<button type="button" class="btn btn-sm btn-soft flex-1" data-act="hold-start" ${at}>${icon('Play', 16)}Time a hold</button>` : ''}
+      </div>
     </section>`;
 }
 
@@ -653,7 +664,7 @@ function renderBlock(scope, ei) {
 /** Refreshes PR badges and header totals in place, so a focused field keeps its keyboard. */
 function updateLive() {
   if (!state.active) return new Map();
-  const prs = detectPRs(state.active.exercises, prIndex().records);
+  const prs = detectPRs(state.active.exercises, prIndex().records, getEx);
   $$('#active-blocks .set-row').forEach((row) => {
     const html = (prs.get(`${row.dataset.ei}-${row.dataset.si}`) || []).map(prBadge).join('');
     const slot = $('.pr-slot', row);
@@ -995,6 +1006,70 @@ function openRestPicker(title, value, onPick) {
   show(sheet);
 }
 
+const HOLD_LEAD_IN = 5; // seconds to get into position
+
+function beep(freq) {
+  if (!state.settings.sound || audio?.state !== 'running') return;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  const t = audio.currentTime;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.4, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + 0.3);
+}
+
+/** Stopwatch for a timed hold. Saves into the next unchecked set and checks it off. */
+function openHoldTimer(ei) {
+  const block = state.active.exercises[ei];
+  let si = block.sets.findIndex((s) => !s.done);
+  const goal = (si >= 0 ? block.sets[si] : nextSet(block)).reps || 0;
+  const begin = Date.now() + HOLD_LEAD_IN * 1000;
+  let started = false;
+  let reached = false;
+  if (state.timer) stopRest();
+  const sheet = openSheet({
+    title: getEx(block.exerciseId).name,
+    body: `
+      <p class="mute text-center" id="hold-label">Get into position</p>
+      <p class="text-center font-bold num" style="font-size:72px;line-height:1.2" id="hold-clock">${HOLD_LEAD_IN}</p>
+      <p class="mute text-center mb-5">${goal ? `Aim for ${fmtSecs(goal)}` : 'Hold as long as you can'}</p>
+      <button type="button" class="btn btn-primary w-full" data-on="stop" disabled>Stop and save</button>`,
+    on: {
+      stop: (_, s) => {
+        const secs = Math.min(3600, Math.floor((Date.now() - begin) / 1000));
+        s.close();
+        if (secs < 1) return;
+        if (si < 0) si = block.sets.push(nextSet(block)) - 1;
+        block.sets[si].reps = secs;
+        save();
+        renderBlock('active', ei);
+        $(`#active-blocks .set-row[data-ei="${ei}"][data-si="${si}"] .check`).click(); // same path as a manual tick
+      },
+    },
+    onClose: () => clearInterval(tick),
+  });
+  const tick = setInterval(() => {
+    const ms = Date.now() - begin;
+    $('#hold-clock', sheet.el).textContent = ms < 0 ? Math.ceil(-ms / 1000) : fmtClock(ms);
+    if (ms >= 0 && !started) {
+      started = true;
+      $('#hold-label', sheet.el).textContent = 'Hold';
+      $('[data-on="stop"]', sheet.el).disabled = false;
+      beep(880);
+      if (state.settings.vibrate) navigator.vibrate?.(150);
+    }
+    if (goal && ms >= goal * 1000 && !reached) {
+      reached = true;
+      $('#hold-label', sheet.el).textContent = 'Goal reached. Keep going if you can';
+      beep(1318.5);
+      if (state.settings.vibrate) navigator.vibrate?.([150, 80, 150]);
+    }
+  }, 100);
+}
+
 function openReorder(scope) {
   const list = target(scope).exercises;
   const sheet = openSheet({
@@ -1086,7 +1161,10 @@ function openPicker({ title = 'Add exercises', multi = true, onPick }) {
 /* ================================================================== */
 
 function openExerciseForm(existing, onSaved) {
-  const e = existing || { name: '', primary: 'chest', secondary: [], equipment: 'Barbell', rest: 90 };
+  const e = existing || { name: '', primary: 'chest', secondary: [], equipment: 'Barbell', rest: 90, timed: false };
+  let { timed } = e;
+  // Switching a logged exercise between reps and seconds would misread its old sets.
+  const inUse = existing && [...state.workouts, ...state.routines, state.active].some((x) => x?.exercises.some((b) => b.exerciseId === e.id));
   const secondary = new Set(e.secondary);
   const sheet = openSheet({
     title: existing ? 'Edit exercise' : 'New exercise', full: true,
@@ -1097,11 +1175,17 @@ function openExerciseForm(existing, onSaved) {
           <div><label class="label" for="ef-equip">Equipment</label><select id="ef-equip" class="field">${options(EQUIPMENT.map((x) => [x, x]), e.equipment)}</select></div>
           <div><label class="label" for="ef-muscle">Primary muscle</label><select id="ef-muscle" class="field">${options(Object.entries(MUSCLES), e.primary)}</select></div>
         </div>
+        <div><span class="label">Track sets by${inUse ? ' (can’t change once used)' : ''}</span>
+          <div class="seg" role="group" aria-label="Track sets by">${[[false, 'Reps'], [true, 'Time held']].map(([v, l]) => `<button type="button" data-on="timed" data-v="${v}" aria-pressed="${timed === v}" ${inUse ? 'disabled' : ''}>${l}</button>`).join('')}</div></div>
         <div><span class="label">Secondary muscles</span>
           <div class="flex flex-wrap gap-2">${Object.entries(MUSCLES).map(([id, name]) => `<button type="button" class="chip" data-on="muscle" data-id="${id}" aria-pressed="${secondary.has(id)}">${name}</button>`).join('')}</div></div>
       </div>`,
     foot: `<button type="button" class="btn btn-primary w-full" data-on="save">Save exercise</button>`,
     on: {
+      timed: (b, s) => {
+        timed = b.dataset.v === 'true';
+        $$('[data-on="timed"]', s.el).forEach((x) => x.setAttribute('aria-pressed', x === b));
+      },
       muscle: (b) => {
         const { id } = b.dataset;
         if (!secondary.delete(id)) secondary.add(id);
@@ -1115,11 +1199,11 @@ function openExerciseForm(existing, onSaved) {
         const saved = {
           id: existing?.id || `custom-${uid()}`, name, primary, equipment, custom: true,
           secondary: [...secondary].filter((m) => m !== primary),
-          rest: e.rest, bw: equipment === 'Bodyweight' ? (existing?.bw || 1) : 0,
+          rest: e.rest, timed, bw: equipment === 'Bodyweight' ? (existing?.bw || (timed ? 0.5 : 1)) : 0,
         };
         if (existing) state.exercises[state.exercises.findIndex((x) => x.id === existing.id)] = saved;
         else state.exercises.push(saved);
-        save();
+        historyChanged();
         if (ui.tab === 'exercises') render();
         s.close();
         onSaved?.(saved);
@@ -1132,8 +1216,8 @@ function openExerciseForm(existing, onSaved) {
 function openExerciseDetail(id) {
   const e = getEx(id);
   const rec = prIndex().records.get(id);
-  const bodyweightOnly = !rec || rec.weight.value === 0;
-  let metric = bodyweightOnly ? 'volume' : 'e1rm';
+  const metrics = metricsFor(e);
+  let [metric] = metrics;
   let range = '90';
   const sessions = state.workouts
     .map((w) => ({ w, sets: w.exercises.flatMap((b, ei) => (b.exerciseId === id ? b.sets.map((s, si) => ({ s, key: `${ei}-${si}` })) : [])) }))
@@ -1144,7 +1228,7 @@ function openExerciseDetail(id) {
     if (!r?.set) return '';
     return `<div class="rounded-xl bg-raised p-3">
       <div class="mute text-[13px]">${PR_TYPES[type].label}</div>
-      <div class="font-bold num mt-0.5">${esc(prValue({ type, set: r.set }))}</div>
+      <div class="font-bold num mt-0.5">${esc(prValue({ type, set: r.set, exerciseId: id }))}</div>
       <div class="mute text-[13px]">${fmtDate(r.date, { day: 'numeric', month: 'short' })}</div></div>`;
   };
 
@@ -1155,7 +1239,7 @@ function openExerciseDetail(id) {
       <p class="mute text-sm mb-4"><b class="text-fg">${MUSCLES[e.primary]}</b>${e.secondary.length ? ` · ${e.secondary.map((m) => MUSCLES[m]).join(', ')}` : ''} · ${esc(e.equipment)}</p>
       ${sessions.length ? `
       <section class="card mb-4">
-        <div class="seg mb-3" role="group" aria-label="Metric">${Object.entries(METRICS).map(([k, m]) => `<button type="button" data-on="metric" data-k="${k}">${m.label}</button>`).join('')}</div>
+        <div class="seg mb-3" role="group" aria-label="Metric">${metrics.map((k) => `<button type="button" data-on="metric" data-k="${k}">${METRICS[k].label}</button>`).join('')}</div>
         <div class="flex justify-between items-end mb-2">
           <div><div class="mute text-[13px]" id="read-title"></div><div class="text-2xl font-bold num" id="read-value"></div></div>
           <div class="mute text-sm" id="read-date"></div>
@@ -1164,7 +1248,7 @@ function openExerciseDetail(id) {
         <div class="flex justify-center gap-2 mt-3">${[['90', '3 months'], ['365', '1 year'], ['all', 'All']].map(([k, l]) => `<button type="button" class="chip" data-on="range" data-k="${k}">${l}</button>`).join('')}</div>
       </section>
       <section class="card mb-4"><h3 class="section-title mb-3">Personal records</h3>
-        <div class="grid grid-cols-2 gap-2">${['weight', 'e1rm', 'volume', 'reps'].map(recordCell).join('') || '<p class="mute col-span-2">Only warmup sets logged so far.</p>'}</div></section>` : `
+        <div class="grid grid-cols-2 gap-2">${['hold', 'weight', 'e1rm', 'volume', 'reps'].map(recordCell).join('') || '<p class="mute col-span-2">Only warmup sets logged so far.</p>'}</div></section>` : `
       <div class="card text-center py-8 mb-4"><p class="font-semibold mb-1">No sets logged yet</p><p class="mute text-sm">Charts and records appear after your first session.</p></div>`}
       <button type="button" class="card row-btn px-4 mb-4" data-on="rest">${icon('Timer')}<span class="flex-1">Default rest</span><span class="link num" id="rest-now">${fmtRest(restFor(state, id))}</span></button>
       ${sessions.length ? `<h3 class="section-title mb-3">Set history</h3>
@@ -1172,7 +1256,7 @@ function openExerciseDetail(id) {
     const prs = prIndex().byWorkout.get(w.id) || new Map();
     let n = 0;
     return `<div class="card"><div class="flex justify-between mb-2 gap-3"><span class="font-semibold clip">${esc(w.name)}</span><span class="mute text-sm shrink-0">${fmtDate(w.start)}</span></div>
-          <ul class="grid gap-1.5">${sets.map(({ s, key }) => setLine(s, s.type === 'N' ? ++n : s.type, prs.get(key))).join('')}</ul></div>`;
+          <ul class="grid gap-1.5">${sets.map(({ s, key }) => setLine(s, s.type === 'N' ? ++n : s.type, prs.get(key), e.timed)).join('')}</ul></div>`;
   }).join('')}</div>` : ''}`,
     on: {
       metric: (b) => { metric = b.dataset.k; draw(); },
@@ -1194,9 +1278,11 @@ function openExerciseDetail(id) {
     $$('[data-on="metric"]', sheet.el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === metric));
     $$('[data-on="range"]', sheet.el).forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === range));
     const since = range === 'all' ? 0 : Date.now() - Number(range) * 86400000;
+    const inSecs = metric === 'hold' || metric === 'time';
+    const isWeight = !inSecs && metric !== 'reps';
     const points = exerciseSeries(state.workouts, e, metric, state.settings.bodyweight)
       .filter((p) => p.t >= since)
-      .map((p) => ({ ...p, value: toDisplay(p.value) }));
+      .map((p) => (isWeight ? { ...p, value: toDisplay(p.value) } : p));
     const host = $('#chart', sheet.el);
     const read = (value, date) => {
       $('#read-title', sheet.el).textContent = METRICS[metric].title;
@@ -1205,22 +1291,28 @@ function openExerciseDetail(id) {
     };
     if (!points.some((p) => p.value > 0)) {
       read('–', '');
-      host.innerHTML = `<p class="mute text-center text-sm">${points.length ? 'No added weight logged yet. Volume tracks your bodyweight sets.' : 'Nothing logged in this period.'}</p>`;
+      host.innerHTML = `<p class="mute text-center text-sm">${points.length ? 'No added weight logged yet.' : 'Nothing logged in this period.'}</p>`;
       return;
     }
     renderLineChart(host, points, {
       label: `${METRICS[metric].title} over time for ${e.name}`,
-      onPick: (p) => read(`${(metric === 'volume' ? Math.round(p.value) : round(p.value, 1)).toLocaleString()} ${unit()}`, fmtDate(p.t)),
+      ...(inSecs && { format: fmtSecs }),
+      onPick: (p) => read(
+        inSecs ? fmtSecs(p.value)
+          : isWeight ? `${(metric === 'volume' ? Math.round(p.value) : round(p.value, 1)).toLocaleString()} ${unit()}`
+            : plural(p.value, 'rep'),
+        fmtDate(p.t),
+      ),
     });
   }
   draw();
   sheet.redraw = draw;
 }
 
-function setLine(s, label, prs = []) {
+function setLine(s, label, prs = [], timed = false) {
   return `<li class="flex items-center flex-wrap gap-x-3 gap-y-1 num text-[15px]">
     <span class="set-type grid place-items-center w-8 !h-7 text-sm" data-type="${s.type}" title="${SET_TYPES[s.type].label}">${label}</span>
-    <span>${fmtSet(s)}</span>${s.rpe ? `<span class="mute text-sm">RPE ${s.rpe}</span>` : ''}${prs.map(prBadge).join('')}</li>`;
+    <span>${fmtSet(s, timed)}</span>${s.rpe ? `<span class="mute text-sm">RPE ${s.rpe}</span>` : ''}${prs.map(prBadge).join('')}</li>`;
 }
 
 async function deleteExercise(e, sheet) {
@@ -1264,7 +1356,7 @@ function openWorkoutSummary(id, justFinished = false) {
     let n = 0;
     return `<section class="card"><button type="button" class="link min-h-11 -mt-2" data-act="exercise-view" data-id="${esc(b.exerciseId)}">${esc(getEx(b.exerciseId).name)}</button>
         ${b.note ? `<p class="mute text-sm mb-2 whitespace-pre-wrap">${esc(b.note)}</p>` : ''}
-        <ul class="grid gap-1.5">${b.sets.map((s, si) => setLine(s, s.type === 'N' ? ++n : s.type, prMap.get(`${ei}-${si}`))).join('')}</ul></section>`;
+        <ul class="grid gap-1.5">${b.sets.map((s, si) => setLine(s, s.type === 'N' ? ++n : s.type, prMap.get(`${ei}-${si}`), getEx(b.exerciseId).timed)).join('')}</ul></section>`;
   }).join('')}</div>`,
     foot: justFinished ? '<button type="button" class="btn btn-primary w-full" data-on="dismiss">Done</button>' : '',
     on: {
@@ -1334,7 +1426,7 @@ function saveDraft(sheet) {
       .filter((b) => b.sets.length);
   }
   if (!d.exercises.length) {
-    toast(kind === 'past' ? 'Keep at least one set with reps.' : 'Add at least one exercise.', 'bad');
+    toast(kind === 'past' ? 'Keep at least one set with reps or time.' : 'Add at least one exercise.', 'bad');
     return;
   }
   d.name = d.name.trim() || (kind === 'past' ? 'Workout' : 'New Routine');
@@ -1397,7 +1489,7 @@ const actions = {
   'set-check'(d, el) {
     const { block, set, ei, si } = at(d);
     if (!set.done && !(set.reps > 0)) {
-      toast('Enter your reps first.', 'bad');
+      toast(getEx(block.exerciseId).timed ? 'Enter your seconds first.' : 'Enter your reps first.', 'bad');
       $('[data-field="reps"]', el.closest('.set-row')).focus();
       return;
     }
@@ -1446,6 +1538,8 @@ const actions = {
     block.sets.splice(si, 1);
     renderBlock(d.scope, ei);
   },
+
+  'hold-start': (d) => openHoldTimer(Number(d.ei)),
 
   /* exercises inside a workout or routine */
   'block-add'(d) {
@@ -1653,7 +1747,7 @@ document.addEventListener('input', (e) => {
   } else {
     const n = parseNumber(el.value);
     if (d.field === 'weight') set.weight = n === null ? null : Math.min(5000, fromDisplay(n));
-    if (d.field === 'reps') set.reps = n === null ? null : Math.min(1000, Math.round(n));
+    if (d.field === 'reps') set.reps = n === null ? null : Math.min(getEx(block.exerciseId).timed ? 3600 : 1000, Math.round(n));
     if (d.field === 'rpe') set.rpe = n;
     if (d.scope === 'active' && set.done) {
       // A finished set can't have zero reps, so clearing them un-checks it.
