@@ -41,8 +41,7 @@
   button:disabled { opacity: .4; cursor: default; }
   h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
   ul, ol { list-style: none; }
-  /* 16px stops iOS from zooming the page when a field is focused. */
-  input, select, textarea { font: inherit; font-size: 16px; color: inherit; }
+  input, select, textarea { font: inherit; color: inherit; }
   input::placeholder, textarea::placeholder { color: #7C889C; opacity: 1; }
   :focus-visible { outline: 2px solid var(--c-accent-text); outline-offset: 2px; }
   [tabindex="-1"]:focus { outline: none; }
@@ -56,6 +55,9 @@
   /* A grid's default column grows to fit its longest line of text, which let one long name
    * stretch the whole page. This caps it at the space available. (grid-cols-* still wins.) */
   .grid, #dock .column, #toasts { grid-template-columns: minmax(0, 1fr); }
+  /* iOS zooms the page when a field under 16px is focused, and it stays zoomed. This has to sit in
+   * the components layer: Tailwind's own reset loads later and overrides it in the base layer. */
+  input, select, textarea { font-size: 16px; }
   .num { font-variant-numeric: tabular-nums; }
   .mute { color: var(--c-mute); }
   .column { width: 100%; max-width: 640px; margin-inline: auto; }
